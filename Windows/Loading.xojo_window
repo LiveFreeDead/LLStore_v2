@@ -3826,19 +3826,19 @@ End
 		        If Debugging Then Debug("SetupUninstallTools: Relaunching via sg lastos-users to activate group membership in session")
 		        ' Detach a new LLStore in the lastos-users group context, then exit this one.
 		        ' nohup + & ensures the child outlives this process cleanly.
-		        ' Reconstruct any flags that must survive into the relaunched instance.
-		        Dim relaunchArgs As String = ""
-		        If InstallStore Then relaunchArgs = relaunchArgs + " -setup"
-		        If KeepSudo Then relaunchArgs = relaunchArgs + " -keepsudo"
-		        If Debugging Then relaunchArgs = relaunchArgs + " -debug"
-		        If ForceOffline Then relaunchArgs = relaunchArgs + " -offline"
-		        relaunchArgs = relaunchArgs.Trim
-		        Dim rlCmd As String
-		        If relaunchArgs <> "" Then
-		          rlCmd = "nohup sg lastos-users -c " + Chr(34) + Slash(AppPath) + "llstore " + relaunchArgs + Chr(34) + " >/dev/null 2>&1 &"
-		        Else
-		          rlCmd = "nohup sg lastos-users -c " + Chr(34) + Slash(AppPath) + "llstore" + Chr(34) + " >/dev/null 2>&1 &"
-		        End If
+		        ' Pass the original flags and the file/preset on to the relaunched instance.
+		        ' Each part is single-quoted, then the whole command is quoted again for sg -c.
+		        Dim sq As String = "'"
+		        Dim sqEsc As String = "'\''"
+		        Dim inner As String = sq + Slash(AppPath).ReplaceAll(sq, sqEsc) + "llstore" + sq
+		        For Each word As String In System.CommandLine.Split(" ")
+		          Select Case word.Lowercase
+		          Case "-launcher", "-l", "-install", "-i", "-continue", "-getsize", "-edit", "-e", "-build", "-b", "-compress", "-c", "-preset", "-p", "-setup", "-s", "-uninstaller", "-u", "-keepsudo", "-ks", "-quit", "-q", "-debug", "-offline", "-menustyle", "-regen"
+		            inner = inner + " " + word
+		          End Select
+		        Next
+		        If CommandLineFile.Trim <> "" Then inner = inner + " " + sq + CommandLineFile.Trim.ReplaceAll(sq, sqEsc) + sq
+		        Dim rlCmd As String = "nohup sg lastos-users -c " + sq + inner.ReplaceAll(sq, sqEsc) + sq + " >/dev/null 2>&1 &"
 		        If Debugging Then Debug("SetupUninstallTools: Relaunch cmd: " + rlCmd)
 		        Dim rlSh As New Shell
 		        rlSh.TimeOut = -1
