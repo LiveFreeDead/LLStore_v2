@@ -250,6 +250,8 @@ expand_path() {
     p="${p//%SystemRoot%/$HOME/.wine/drive_c/windows}"
     p="${p//%WinDir%/$HOME/.wine/drive_c/windows}"
     p="${p//%SystemDir%/$HOME/.wine/drive_c/windows/System32}"
+    while [[ "$p" == *"%ProgramFiles%s"* ]]; do p="${p//%ProgramFiles%s/%ProgramFiles%}"; done   # repair old saves
+    p="${p//%ProgramFiles% (x86)/%ProgramFiles(x86)%}"
     p="${p//%ProgramFiles%/$HOME/.wine/drive_c/Program Files}"
     p="${p//%ProgramFiles(x86)%/$HOME/.wine/drive_c/Program Files (x86)}"
     p="${p//%CommonProgramFiles%/$HOME/.wine/drive_c/Program Files/Common Files}"
@@ -298,6 +300,8 @@ expand_path_wine() {
     p="${p//%SystemRoot%/C:\\windows}"
     p="${p//%WinDir%/C:\\windows}"
     p="${p//%SystemDir%/C:\\windows\\System32}"
+    while [[ "$p" == *"%ProgramFiles%s"* ]]; do p="${p//%ProgramFiles%s/%ProgramFiles%}"; done   # repair old saves
+    p="${p//%ProgramFiles% (x86)/%ProgramFiles(x86)%}"
     p="${p//%ProgramFiles%/C:\\Program Files}"
     p="${p//%ProgramFiles(x86)%/C:\\Program Files (x86)}"
     p="${p//%CommonProgramFiles%/C:\\Program Files\\Common Files}"
@@ -566,7 +570,7 @@ EOF
 # ---------------------------------------------------------------------------
 parse_desktop_sections() {
     local file="$1" ap="$2"
-    local in_d=0 d_title="" d_exec="" d_path="" d_icon="" d_cats="" d_term="false" d_cmt=""
+    local in_d=0 d_title="" d_exec="" d_args="" d_path="" d_icon="" d_cats="" d_term="false" d_cmt=""
     local line
 
     _fld() {
@@ -582,10 +586,10 @@ parse_desktop_sections() {
             local _open_with_d="false"
             case "${BUILD_TYPE:-}" in ssApp|ppApp|LLApp) _open_with_d="true" ;; esac
             create_desktop_entry \
-                "$d_title" "$(expand_path "$d_exec" "$ap")" "$(expand_path "$d_path" "$ap")" \
+                "$d_title" "$(expand_path "$d_exec" "$ap")${d_args:+ $d_args}" "$(expand_path "$d_path" "$ap")" \
                 "$(expand_path "$d_icon" "$ap")" "$_cats" "$d_term" "$d_cmt" "$_open_with_d"
         fi
-        d_title=""; d_exec=""; d_path=""; d_icon=""; d_cats=""; d_term="false"; d_cmt=""; in_d=0
+        d_title=""; d_exec=""; d_args=""; d_path=""; d_icon=""; d_cats=""; d_term="false"; d_cmt=""; in_d=0
     }
 
     while IFS= read -r line; do
@@ -599,7 +603,8 @@ parse_desktop_sections() {
             k="${k,,}"; k="${k#"${k%%[![:space:]]*}"}"; k="${k%"${k##*[![:space:]]}"}"
             v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
             case "$k" in
-                exec)                d_exec="$v"  ;;
+                exec|target)         d_exec="$v"  ;;
+                arguments|args)      d_args="$v"  ;;
                 path)                d_path="$v"  ;;
                 icon)                d_icon="$v"  ;;
                 categories)          d_cats="$v"  ;;
@@ -637,10 +642,11 @@ parse_lnk_sections() {
             v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
             case "$k" in
                 target)           l_tgt="$v"   ;;
-                arguments)        l_args="$v"  ;;
-                description)      l_desc="$v"  ;;
+                arguments|args)   l_args="$v"  ;;
+                comment)          l_desc="$v"  ;;
+                description)      [ -z "$l_desc" ] && l_desc="$v" ;;
                 icon|iconfile)    l_icon="$v"  ;;
-                workingdirectory) l_wd="$v"    ;;
+                workingdirectory|workingdir|path) l_wd="$v" ;;
                 categories)       l_cats="$v"  ;;
             esac
         fi
@@ -667,6 +673,12 @@ _install_lnk() {
     fi
     linux_wd="$_wd"
     safe="${title// /.}"
+    desc="${desc//$'\x1e'/ }"   # LLStore stores line breaks as RS
+
+    # Arguments go into a bash script: keep backslashes, $ and backticks literal
+    local sh_args="${args//\\/\\\\}"
+    sh_args="${sh_args//\$/\\\$}"
+    sh_args="${sh_args//\`/\\\`}"
 
     # Icon resolution
     if [ -n "$icon_raw" ]; then
@@ -694,13 +706,13 @@ _install_lnk() {
                 echo 'if [ $# -gt 0 ]; then'
                 echo '    FILE_ARG="$(winepath -w "$1" 2>/dev/null || echo "$1")"'
                 if [ -n "$args" ]; then
-                    echo "    exec wine '${linux_target}' ${args} "\$FILE_ARG""
+                    echo "    exec wine '${linux_target}' ${sh_args} \"\$FILE_ARG\""
                 else
-                    echo "    exec wine '${linux_target}' "\$FILE_ARG""
+                    echo "    exec wine '${linux_target}' \"\$FILE_ARG\""
                 fi
                 echo 'else'
                 if [ -n "$args" ]; then
-                    echo "    exec wine '${linux_target}' ${args}"
+                    echo "    exec wine '${linux_target}' ${sh_args}"
                 else
                     echo "    exec wine '${linux_target}'"
                 fi
@@ -709,7 +721,7 @@ _install_lnk() {
             *)
                 # LLApp (native) / ppGame / LLGame — plain passthrough
                 if [ -n "$args" ]; then
-                    echo "exec wine '${linux_target}' ${args} \"\$@\""
+                    echo "exec wine '${linux_target}' ${sh_args} \"\$@\""
                 else
                     echo "exec wine '${linux_target}' \"\$@\""
                 fi
@@ -755,7 +767,8 @@ Set oShell = CreateObject("WScript.Shell")
 Set oLink  = oShell.CreateShortcut("${lnk_dir}\\${title}.lnk")
 oLink.TargetPath       = "${wine_target}"
 oLink.WorkingDirectory = "${wine_wd}"
-oLink.Description      = "${desc}"
+oLink.Arguments        = "${args//\"/\"\"}"
+oLink.Description      = "${desc//\"/\"\"}"
 oLink.Save
 VBS
         wine wscript "$vbs" 2>&1 | while IFS= read -r l; do _log_raw "        $l"; done \

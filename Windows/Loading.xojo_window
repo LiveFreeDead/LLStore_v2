@@ -977,7 +977,7 @@ End
 		  End If
 		  
 		  'Checks
-		  If ItemLLItem.TitleName.Trim = "" Then Return -1 'No Title given (or only spaces), don't add, a blank item must never reach Data.Items
+		  If Success = False Or ItemLLItem.TitleName.Trim = "" Then Return -1 'Failed load (ItemLLItem may still hold the previous item) or no Title given (or only spaces), don't add, a blank item must never reach Data.Items
 		  'If ItemLLItem.Hidden = True Then Return -1 'Set as Hidden, hide it entirly. ' Don't Hide here, BAD idea as the DB loses access to its changes and it doesn't update the flags etc
 		  
 		  If Success = True Then ' Loaded Item fine, Add to Data
@@ -1202,9 +1202,8 @@ End
 		      For J = 1 To LnkCount
 		        If ItemLnk(J).Title.Trim = "" Then Continue 'Removed/blank link, cloning it would add an item with no title
 		        ItemCount =  Data.Items.RowCount
-		        Data.Items.AddRow(Str(Data.Items.RowCount))
+		        Data.Items.AddRow(Data.Items.RowCount.ToString("000000")) 'Same padded RefID as every other row
 		        DataSortDirty = True 'Rows added, Data needs resorting before it's used
-		        Data.Items.CellTextAt(ItemCount,I) = ItemLnk(1).Link.IconLocation
 		        For I = 1 To Data.Items.ColumnCount
 		          Data.Items.CellTextAt(ItemCount,I) = Data.Items.CellTextAt(MainItem,I)
 		          Select Case  Data.Items.HeaderAt(I)
@@ -2204,6 +2203,7 @@ End
 		    RL = RL .ReplaceAll("%URLPath%", NoSlash(DBRootIn))
 		    RL = RL .ReplaceAll("%DBPath%", NoSlash(DBRootIn)) 'Do All at once, must be faster than doing one at a time
 		  End If
+		  RL = FixProgramFilesTypo(RL)
 		  Sp()=RL.Split(Chr(10))
 		  
 		  If Sp.Count >= 1 Then
@@ -2921,7 +2921,7 @@ End
 		      "LnkCategories","LnkFlags","LnkAssociations","LnkTerminal","LnkMultiple","LnkParentRef", _
 		      "LnkIcon","LnkOSCompatible","LnkDECompatible","LnkPMCompatible","LnkArchCompatible", _
 		      "NoInstall","OSCompatible","DECompatible","PMCompatible","ArchCompatible","UniqueName", _
-		      "Dependencies","Sorting"
+		      "Dependencies","Sorting","LnkArguments"
 		      ColWriteType(K) = 0
 		    Case "Description","LnkComment","LnkDescription"
 		      ColWriteType(K) = 1
@@ -3045,7 +3045,7 @@ End
 		            End If
 		            RowParts.Append(DataOut)
 		          Case 5 'CompPath (Else)
-		            RowParts.Append(CompPath(Data.Items.CellTextAt(ItemRow, K)))
+		            RowParts.Append(CompPath(Data.Items.CellTextAt(ItemRow, K), True))
 		          End Select
 		        Next K
 		        'Safety net: no column may ever hold a temp extraction path, it changes every run
@@ -3078,9 +3078,9 @@ End
 		            For K = 0 To ColCount
 		              Select Case ColWriteType(K)
 		              Case 0, 5  'Loop 2 original has no as-is case — all non-special columns use CompPath
-		                RowParts2.Append(CompPath(Data.Items.CellTextAt(J, K)))
+		                RowParts2.Append(CompPath(Data.Items.CellTextAt(J, K), True))
 		              Case 1
-		                RowParts2.Append(CompPath(FixEOL(Data.Items.CellTextAt(J, K))))
+		                RowParts2.Append(CompPath(FixEOL(Data.Items.CellTextAt(J, K)), True))
 		              Case 2 'FileINI → %DBPath%
 		                DataOut = Data.Items.CellTextAt(J, K)
 		                If PatINI <> "" Then DataOut = DataOut.ReplaceAll(PatINI, "%DBPath%")
@@ -3508,7 +3508,7 @@ End
 		  lines.Add("# Name-based fallback locations")
 		  lines.Add("#################################")
 		  lines.Add("")
-		  lines.Add("if [ ${#TARGETS[@]} -eq 0 ]; then")
+		  lines.Add("if [ ${#TARGETS[@]} -eq 0 ] && [ -n ""$NAME"" ]; then")
 		  lines.Add("")
 		  lines.Add("    LOCATIONS=(")
 		  lines.Add("        ""$HOME/LLApps/$NAME""")
@@ -3531,25 +3531,25 @@ End
 		  lines.Add("# Renamed installs")
 		  lines.Add("#################################")
 		  lines.Add("")
-		  lines.Add("if [ ${#TARGETS[@]} -eq 0 ]; then")
+		  lines.Add("if [ ${#TARGETS[@]} -eq 0 ] && [ -n ""$NAME"" ]; then")
 		  lines.Add("")
 		  lines.Add("    say ""Searching...""")
 		  lines.Add("")
 		  lines.Add("    while IFS= read -r -d '' ENTRY; do")
 		  lines.Add("        TARGETS+=(""$ENTRY"")")
-		  lines.Add("    done < <(find ""$HOME/LLApps""                -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
+		  lines.Add("    done < <(find ""$HOME/LLApps""                -mindepth 1 -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
 		  lines.Add("")
 		  lines.Add("    while IFS= read -r -d '' ENTRY; do")
 		  lines.Add("        TARGETS+=(""$ENTRY"")")
-		  lines.Add("    done < <(find ""$HOME/LLGames""               -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
+		  lines.Add("    done < <(find ""$HOME/LLGames""               -mindepth 1 -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
 		  lines.Add("")
 		  lines.Add("    while IFS= read -r -d '' ENTRY; do")
 		  lines.Add("        TARGETS+=(""$ENTRY"")")
-		  lines.Add("    done < <(find ""$HOME/.wine/drive_c/ppApps""  -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
+		  lines.Add("    done < <(find ""$HOME/.wine/drive_c/ppApps""  -mindepth 1 -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
 		  lines.Add("")
 		  lines.Add("    while IFS= read -r -d '' ENTRY; do")
 		  lines.Add("        TARGETS+=(""$ENTRY"")")
-		  lines.Add("    done < <(find ""$HOME/.wine/drive_c/ppGames"" -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
+		  lines.Add("    done < <(find ""$HOME/.wine/drive_c/ppGames"" -mindepth 1 -maxdepth 1 -type d -iname ""*$NAME*"" -print0 2>/dev/null)")
 		  lines.Add("")
 		  lines.Add("fi")
 		  lines.Add("")
@@ -3587,6 +3587,20 @@ End
 		  lines.Add("")
 		  lines.Add("for T in ""${TARGETS[@]}""")
 		  lines.Add("do")
+		  lines.Add("")
+		  lines.Add("    # Never remove a system, home or install root folder, whatever Path= says")
+		  lines.Add("    REAL_T=$(realpath -m -- ""$T"")")
+		  lines.Add("    REAL_H=$(realpath -m -- ""$HOME"")")
+		  lines.Add("    W=""$REAL_H/.wine/drive_c""")
+		  lines.Add("    case ""$REAL_T"" in")
+		  lines.Add("        ""$REAL_H""|""$REAL_H/Desktop""|""$REAL_H/LLApps""|""$REAL_H/LLGames""|""$REAL_H/.wine""|""$W""|""$W/ppApps""|""$W/ppGames""|""$W/Program Files""|""$W/Program Files (x86)""|/opt/LastOS|/opt/LastOS/LLStore)")
+		  lines.Add("            say ""Protected folder, not removed: $T""")
+		  lines.Add("            continue ;;")
+		  lines.Add("    esac")
+		  lines.Add("    if [[ ! ""$REAL_T"" =~ ^/[^/]+/. ]]; then")
+		  lines.Add("        say ""Protected folder, not removed: $T""")
+		  lines.Add("        continue")
+		  lines.Add("    fi")
 		  lines.Add("")
 		  lines.Add("    say ""$T""")
 		  lines.Add("    rm -rf ""$T""")

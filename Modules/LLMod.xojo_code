@@ -510,22 +510,22 @@ Protected Module LLMod
 		  
 		  If TargetWindows Then
 		    
-		    PathIn = PathIn.ReplaceAll("C:\Program File (x86)","%ProgramFiles(x86)%")
-		    PathIn = PathIn.ReplaceAll("C:\Program File", "%ProgramFiles%")
+		    PathIn = PathIn.ReplaceAll("C:\Program Files (x86)","%ProgramFiles(x86)%")
+		    PathIn = PathIn.ReplaceAll("C:\Program Files", "%ProgramFiles%")
 		    
-		    PathIn = PathIn.ReplaceAll("C:/Program File (x86)","%ProgramFiles(x86)%")
-		    PathIn = PathIn.ReplaceAll("C:/Program File", "%ProgramFiles%")
+		    PathIn = PathIn.ReplaceAll("C:/Program Files (x86)","%ProgramFiles(x86)%")
+		    PathIn = PathIn.ReplaceAll("C:/Program Files", "%ProgramFiles%")
 		    
 		    PathIn = PathIn.ReplaceAll(Left(ppGames,2),"%ppGamesDrive%")
 		    PathIn = PathIn.ReplaceAll(Left(ppApps,2),"%ppAppsDrive%")
 		    PathIn = PathIn.ReplaceAll(Win7z,"%Extract%")
 		  Else
 		    
-		    PathIn = PathIn.ReplaceAll(HomePath +  "/.wine/drive_c/Program Files (x86)","%ProgramFiles(x86)%")
-		    PathIn = PathIn.ReplaceAll(HomePath +  "/.wine/drive_c/Program Files", "%ProgramFiles%")
+		    PathIn = PathIn.ReplaceAll(NoSlash(HomePath) +  "/.wine/drive_c/Program Files (x86)","%ProgramFiles(x86)%")
+		    PathIn = PathIn.ReplaceAll(NoSlash(HomePath) +  "/.wine/drive_c/Program Files", "%ProgramFiles%")
 		    
-		    PathIn = PathIn.ReplaceAll(HomePath +  "/.wine/drive_c","%ppGamesDrive%")
-		    PathIn = PathIn.ReplaceAll(HomePath +  "/.wine/drive_c", "%ppAppsDrive%")
+		    PathIn = PathIn.ReplaceAll(NoSlash(HomePath) +  "/.wine/drive_c","%ppGamesDrive%")
+		    PathIn = PathIn.ReplaceAll(NoSlash(HomePath) +  "/.wine/drive_c", "%ppAppsDrive%")
 		    PathIn = PathIn.ReplaceAll(Win7z,"%Extract%") 'This is only used by Wine Scripts, I'll make another method for Linux
 		  End If
 		  
@@ -540,7 +540,7 @@ Protected Module LLMod
 	#tag Method, Flags = &h0
 		Function Copy(FileIn As String, FileOut As String) As Boolean
 		  If Debugging Then Debug("Copy "+ FileIn +" To " + FileOut)
-		  If FileIn = FileOut Then Return True 'Do not run if it's the same as it will delete it below and we don't want that
+		  If SamePath(FileIn, FileOut) Then Return True 'Do not run if it's the same as it will delete it below and we don't want that
 		  'I may update this routune to new methods, but works for now using Xojo method - Glenn
 		  
 		  Dim F, G, T As FolderItem
@@ -850,6 +850,83 @@ Protected Module LLMod
 	#tag EndMethod
 
 	#tag Method, Flags = &h0
+		Function FixProgramFilesTypo(Text As String) As String
+		  'Old CompPath searched for "Program File", leaving the "s" behind: %ProgramFiles%s (one more s for every load and re-save)
+		  While InStr(Text, "%ProgramFiles%s") > 0
+		    Text = Text.ReplaceAll("%ProgramFiles%s", "%ProgramFiles%")
+		  Wend
+		  Return Text.ReplaceAll("%ProgramFiles% (x86)", "%ProgramFiles(x86)%")
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h0
+		Function IsProtectedPath(PathIn As String) As Boolean
+		  'True = never delete this. The path is tidied first (//, /./, trailing dots) so another spelling of a protected folder can't get through.
+		  Dim P As String = PathIn.Trim
+		  If P = "" Then Return True
+		  
+		  If TargetWindows Then
+		    P = P.ReplaceAll("\","/")
+		  Else
+		    If Left(P, 1) <> "/" Then Return True 'Absolute paths only
+		    'The shell still expands these inside double quotes, so $UNSET/usr would become /usr
+		    If InStr(P, "$") > 0 Or InStr(P, "`") > 0 Or InStr(P, Chr(34)) > 0 Then Return True
+		  End If
+		  
+		  Dim Raw() As String = P.Split("/")
+		  Dim Parts() As String
+		  For Each Item As String In Raw
+		    Dim Seg As String = Item
+		    If Seg = "" Or Seg = "." Then Continue
+		    If Seg = ".." Then Return True
+		    If TargetWindows Then 'Windows ignores trailing dots and spaces, C:\Windows. is C:\Windows
+		      While Right(Seg, 1) = "." Or Right(Seg, 1) = " "
+		        Seg = Left(Seg, Len(Seg) - 1)
+		      Wend
+		      If Seg = "" Then Return True
+		    End If
+		    Parts.Add(Seg)
+		  Next
+		  
+		  If Not TargetWindows Then
+		    If Parts.Count < 2 Then Return True 'Root or a top level folder
+		    Return StrComp("/" + Join(Parts, "/"), NoSlash(HomePath), 0) = 0 'The home folder itself
+		  End If
+		  
+		  If Left(P, 2) = "//" Then Return Parts.Count < 3 'UNC: never a server or a whole share
+		  If Parts.Count < 2 Then Return True
+		  If Len(Parts(0)) <> 2 Or Right(Parts(0), 1) <> ":" Then Return True 'Needs a drive letter
+		  
+		  'C:\Windows\*.* empties C:\Windows, so judge a wildcard by the folder it is in
+		  While Parts.Count > 1 And (InStr(Parts(Parts.LastIndex), "*") > 0 Or InStr(Parts(Parts.LastIndex), "?") > 0)
+		    Parts.RemoveAt(Parts.LastIndex)
+		  Wend
+		  If Parts.Count < 2 Then Return True
+		  
+		  Dim Full As String = Join(Parts, "/")
+		  If Full = NoSlash(HomePath.ReplaceAll("\","/")) Then Return True
+		  If Full = NoSlash(SysRoot.ReplaceAll("\","/")) Then Return True
+		  If Full = NoSlash(SysProgramFiles.ReplaceAll("\","/")) Then Return True
+		  
+		  Parts.RemoveAt(0) 'The rest is checked on any drive (Select Case ignores case, as Windows does)
+		  Select Case Join(Parts, "/")
+		  Case "Windows", "Windows/System32", "Windows/SysWOW64", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Users/Public"
+		    Return True
+		  End Select
+		  
+		  Return False
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h0
+		Function SamePath(PathA As String, PathB As String) As Boolean
+		  'Same path text. Xojo's = ignores case, which is only right on Windows.
+		  If TargetWindows Then Return PathA.ReplaceAll("/","\") = PathB.ReplaceAll("/","\")
+		  Return StrComp(PathA, PathB, 0) = 0
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h0
 		Sub Deltree(S As String)
 		  
 		  Dim Sh As New Shell
@@ -862,12 +939,8 @@ Protected Module LLMod
 		  
 		  S = S.Trim
 		  
-		  'Refuse anything that is a drive root or a top level folder (/home, /usr, /etc, C:\) or has no folder part at all, so an empty variable can never wipe a system folder
-		  Dim DelChk As String = NoSlash(S.ReplaceAll("\","/"))
-		  If TargetWindows Then
-		    If DelChk.Length <= 3 Then Return
-		  ElseIf DelChk.IndexOf(1,"/") < 0 Then
-		    If Debugging Then Debug("- Deltree refused top level path: " + S)
+		  If IsProtectedPath(S) Then
+		    If Debugging Then Debug("- Deltree refused protected path: " + S)
 		    Return
 		  End If
 		  'QueueDeltree = False ' Enable this line to test if Queue is causing issues
@@ -882,7 +955,7 @@ Protected Module LLMod
 		    If DelJobsList.Count >= 1 Then
 		      Found = False
 		      For I = 0 To DelJobsList.Count - 1
-		        If S = DelJobsList(I) Then
+		        If SamePath(S, DelJobsList(I)) Then
 		          Found = True
 		          Exit
 		        End If
@@ -990,9 +1063,8 @@ Protected Module LLMod
 		  If TargetWindows Then S = S.ReplaceAll("/","\")
 		  S = NoSlash(S.Trim)
 		  
-		  Dim DelChk As String = NoSlash(S.ReplaceAll("\","/"))
+		  If IsProtectedPath(S) Then Return
 		  If TargetWindows Then
-		    If DelChk.Length <= 3 Then Return
 		    'Never the Start Menu Programs folders themselves
 		    If StartPathAll <> "" Then
 		      If NoSlash(S).ReplaceAll("/","\") = NoSlash(StartPathAll).ReplaceAll("/","\") Then Return
@@ -1000,8 +1072,6 @@ Protected Module LLMod
 		    If StartPathUser <> "" Then
 		      If NoSlash(S).ReplaceAll("/","\") = NoSlash(StartPathUser).ReplaceAll("/","\") Then Return
 		    End If
-		  ElseIf DelChk.IndexOf(1,"/") < 0 Then
-		    Return
 		  End If
 		  
 		  Dim Q As String = Chr(34)
@@ -1803,12 +1873,12 @@ Protected Module LLMod
 		      'PathIn = PathIn.ReplaceAll("%Startup%", Slash(Slash(StartPathUser)+"Programs")+"Startup")
 		      'PathIn = PathIn.ReplaceAll("%SendtoPath%", Slash(SpecialFolder.ApplicationData.NativePath) + "Microsoft/Windows/SendTo")
 		      'PathIn = PathIn.ReplaceAll("%QuickLaunch%", Slash(SpecialFolder.ApplicationData.NativePath) + "Microsoft/Internet Explorer/Quick Launch")
-		      'PathIn = PathIn.ReplaceAll("%UserProfile%", NoSlash(HomePath))
+		      PathIn = PathIn.ReplaceAll("%UserProfile%", NoSlash(HomePath))
 		      PathIn = PathIn.ReplaceAll("%Tmp%", NoSlash(TmpPath))
 		      PathIn = PathIn.ReplaceAll("%Temp%", NoSlash(TmpPath))
 		      PathIn = PathIn.ReplaceAll("%AllUsersProfile%", HomePath + ".wine/drive_c/ProgramData")
-		      PathIn = PathIn.ReplaceAll("%AppDataCommon%", FixPath(NoSlash(SpecialFolder.SharedApplicationData.NativePath)))
-		      PathIn = PathIn.ReplaceAll("%DesktopCommon%", SpecialFolder.SharedDesktop.NativePath)
+		      PathIn = PathIn.ReplaceAll("%AppDataCommon%", HomePath + ".wine/drive_c/ProgramData") 'SpecialFolder.SharedApplicationData is Nil on Linux
+		      PathIn = PathIn.ReplaceAll("%DesktopCommon%", HomePath + ".wine/drive_c/users/Public/Desktop") 'SpecialFolder.SharedDesktop is Nil on Linux
 		      'PathIn = PathIn.ReplaceAll("%DocumentsCommon%", SpecialFolder.SharedDocuments.NativePath)
 		      'PathIn = PathIn.ReplaceAll("%StartMenuCommon%", "C:/ProgramData/Microsoft/Windows/Start Menu")
 		      'PathIn = PathIn.ReplaceAll("%ProgramsCommon%", "C:/ProgramData/Microsoft/Windows/Start Menu/Programs")
@@ -1823,7 +1893,7 @@ Protected Module LLMod
 		      PathIn = PathIn.ReplaceAll("%ppGamesDrive%", HomePath +  ".wine/drive_c")
 		      PathIn = PathIn.ReplaceAll("%ppAppsDrive%", HomePath +  ".wine/drive_c")
 		      
-		      PathIn = PathIn.ReplaceAll("%Extract%", Win7z) 'This is only used by Wine Scripts, I'll make another method for Linux as needed for Bash Scripts
+		      PathIn = PathIn.ReplaceAll("%Extract%", Linux7z + " -mtc -aoa x ") 'Bash scripts need the Linux 7z
 		      
 		      PathIn = PathIn.ReplaceAll("%Desktop%",  FixPath(NoSlash(SpecialFolder.Desktop.NativePath)))
 		      PathIn = PathIn.ReplaceAll("%AppData%",  FixPath(NoSlash(SpecialFolder.ApplicationData.NativePath)))
@@ -2002,7 +2072,7 @@ Protected Module LLMod
 		  'Note: old scripts that define inst() inline will still override the core inst()
 		  'below the injection point - this is expected and safe, their inst() still works.
 		  If Right(OrigScript, 3) = ".sh" And Not TargetWindows Then
-		    If InStr(RL, "LLScript_Core") = 0 Then 'Only inject if not already sourcing the core
+		    If InStr(RL, "LLScript_Core") = 0 And InStr(RL, "LLScript_Sudo_Core") = 0 Then 'Only inject if not already sourcing the core
 		      '%ToolPath% is resolved by ExpPathScript (called per-line below) to wherever LLStore
 		      'is currently running from - USB or installed. The /opt/LastOS/LLStore/ path is the
 		      'fallback for when LLStore is installed and ToolPath matches it anyway, but it also
@@ -2084,7 +2154,7 @@ Protected Module LLMod
 		    Sp(I) = Sp(I).ReplaceAll("#Is_NT6#","") 'Clean unrequired text
 		    Sp(I) = Sp(I).ReplaceAll("#Is_NT10#","") 'Clean unrequired text
 		    
-		    ScriptContent = ScriptContent + ExpPathScript(Sp(I), True) + Chr(10)
+		    ScriptContent = ScriptContent + ExpPathScript(Sp(I), Right(OrigScript, 3) <> ".sh") + Chr(10) '.cmd wants Windows paths (Wine), .sh wants Linux ones
 		  Next I
 		  
 		  SaveDataToFile (ToScriptEOL(ScriptContent, ScriptFile), ScriptFile) 'CRLF for .cmd/.reg, LF for .sh
@@ -5217,6 +5287,7 @@ Protected Module LLMod
 		  Wend
 		  inputStream.Close
 		  
+		  RL = FixProgramFilesTypo(RL)
 		  RL = RL.ReplaceAll(Chr(13), Chr(10))
 		  Sp()=RL.Split(Chr(10))
 		  If Sp.Count <= 0 Then Return False ' Empty File or no header
@@ -5446,7 +5517,7 @@ Protected Module LLMod
 		        Case "target"
 		          ItemLnk(LnkEditing).Link.TargetPath = LineData
 		          Continue 'Only need to process this line and then move to the next
-		        Case "arguments"
+		        Case "arguments", "args" 'LLStore saves them as Args=
 		          ItemLnk(LnkEditing).Link.Arguments = LineData
 		          Continue 'Only need to process this line and then move to the next
 		        Case "comment"
@@ -5455,7 +5526,7 @@ Protected Module LLMod
 		        Case "description"
 		          If LineData <> "" Then ItemLnk(LnkEditing).Description = LineData.ReplaceAll(Chr(30), Chr(10)) 'Replace RS lines ASAP to avoid issues, save will make sure to put them back
 		          Continue 'Only need to process this line and then move to the next
-		        Case "path"
+		        Case "path", "workingdir" 'MoveLinks saves WorkingDir=
 		          ItemLnk(LnkEditing).Link.WorkingDirectory = Trim(LineData)
 		          If ItemLnk(LnkEditing).Link.WorkingDirectory = "" Then ItemLnk(LnkEditing).Link.WorkingDirectory= Slash(ItemLLItem.PathApp)
 		          Continue 'Only need to process this line and then move to the next
@@ -6392,7 +6463,10 @@ Protected Module LLMod
 		        'Correct Exec if missing Quotes (May need to test/disable if breaks things)
 		        If Left(ExecName,1) <> Chr(34) And Right(ExecName,1) <> Chr(34) Then ExecName = Chr(34)+ExecName+Chr(34) 'Only quote them if none used at all
 		        
-		        If Debugging Then Debug("SHORTCUT EXEC: " + ExecName)
+		        Dim ExecArgs As String = ItemLnk(I).Link.Arguments.Trim
+		        If ExecArgs <> "" Then ExecArgs = " " + ExecArgs
+		        
+		        If Debugging Then Debug("SHORTCUT EXEC: " + ExecName + ExecArgs)
 		        
 		        ' ── Determine the final desktop file location BEFORE building DesktopContent ──
 		        ' This must happen here so the Uninstall Exec= line inside the .desktop is correct.
@@ -6432,7 +6506,7 @@ Protected Module LLMod
 		        DesktopContent = DesktopContent + "Name=" + ItemLnk(I).Title + Chr(10)
 		        'ExecName = ExpPath(ItemLnk(I).Link.TargetPath)
 		        If ItemLLItem.BuildType = "LLApp" Or ItemLLItem.BuildType = "LLGame" Or ItemLnk(I).LinuxLink Then
-		          DesktopContent = DesktopContent + "Exec=" + ExecName + Chr(10) 'LinuxLink .desktop items are native executables, no Wine prefix
+		          DesktopContent = DesktopContent + "Exec=" + ExecName + ExecArgs + Chr(10) 'LinuxLink .desktop items are native executables, no Wine prefix
 		        Else
 		          'Add %f only for ssApp/ppApp so the DE knows they can open files (Open With) — ppGame/LLGame must not get %f
 		          Dim WineExecArgs As String = ""
@@ -6440,7 +6514,9 @@ Protected Module LLMod
 		            WineExecArgs = " %f"
 		            If ExecName.IndexOf("%f") >= 0 Or ExecName.IndexOf("%F") >= 0 Or ExecName.IndexOf("%u") >= 0 Or ExecName.IndexOf("%U") >= 0 Then WineExecArgs = "" 'Already has a file arg
 		          End If
-		          DesktopContent = DesktopContent + "Exec=" + "wine " + ExecName + WineExecArgs + Chr(10) 'Quotes are checked for above, so only added once
+		          'Windows arguments: keep backslashes and % literal in a .desktop Exec line
+		          Dim WineArgs As String = ExecArgs.ReplaceAll("\", "\\\\").ReplaceAll("%", "%%")
+		          DesktopContent = DesktopContent + "Exec=" + "wine " + ExecName + WineArgs + WineExecArgs + Chr(10) 'Quotes are checked for above, so only added once
 		        End If
 		        
 		        If ItemLLItem.BuildType = "ssApp" Then
@@ -7117,9 +7193,9 @@ Protected Module LLMod
 		      MakeFolder(DestParent)
 		      
 		      'xcopy merges into the destination if it already has some of the links (a re-sort, or links just made above), then the old folder goes
-		      RunCommand("xcopy.exe /E /C /I /H /Q /R /Y " + Chr(34) + Cand + Chr(34) + " " + Chr(34) + DestFolder + Chr(34))
+		      ShellFast.Execute("xcopy.exe /E /I /H /Q /R /Y " + Chr(34) + Cand + Chr(34) + " " + Chr(34) + DestFolder + Chr(34))
 		      
-		      If Exist(DestFolder) Then 'Only remove the old one once the copy is really there
+		      If ShellFast.ExitCode = 0 Then 'Only remove the old one once everything is copied (DestFolder existing proves nothing, it often already does)
 		        Deltree(Cand)
 		      Else
 		        If Debugging Then Debug ("* Keep Folder Copy failed, old folder left in place: " + Cand)
@@ -7477,13 +7553,23 @@ Protected Module LLMod
 		  Source = Source.Trim
 		  Dest = Dest.Trim
 		  
-		  If Right(Source,4) <> ".lnk" Then
-		    Parent = NoSlash(Source).Trim
-		    Parent = Right(Source,Len(Source)-InStrRev(Source,"\"))
-		    MakeFolder (Slash(Dest)+Parent) 'Make Dest exist before copy/move to it
-		  Else 'It IS a link
-		    MakeFolder (Slash(Dest)) 'Make Dest exist before copy/move to it
+		  'Only a folder keeps its name in Dest, a file goes straight in. Linux needs neither, mv does that itself
+		  Dim IsFolderSource As Boolean = False
+		  Dim IsFileSource As Boolean = (Right(Source,4) = ".lnk") 'Don't open a shortcut as a FolderItem
+		  If TargetWindows And Not IsFileSource Then
+		    #Pragma BreakOnExceptions Off
+		    Try
+		      Dim SrcItem As FolderItem = GetFolderItem(Source, FolderItem.PathTypeNative)
+		      If SrcItem <> Nil And SrcItem.Exists Then
+		        IsFolderSource = SrcItem.IsFolder
+		        IsFileSource = Not IsFolderSource
+		      End If
+		    Catch
+		    End Try
+		    #Pragma BreakOnExceptions On
 		  End If
+		  If IsFolderSource Then Parent = Right(Source,Len(Source)-InStrRev(Source,"\")) 'Empty if Source ends in a slash (contents only)
+		  MakeFolder (Slash(Dest)+Parent) 'Make Dest exist before copy/move to it
 		  
 		  'Move Files and Folders
 		  If TargetWindows Then
@@ -7491,13 +7577,19 @@ Protected Module LLMod
 		    'ShellFast.Execute ("move /y " + Chr(34)+Source+Chr(34)+" "+ Chr(34)+Dest+Chr(34))
 		    
 		    'Method 2 - Try copy and Deltree methods (Will work for now)
-		    If Parent <> "" Then
-		      ShellFast.Execute ("xcopy /e /c /q /h /r /y " + Chr(34)+Source+Chr(34)+" "+ Chr(34)+Dest+"\"+Parent+"\"+Chr(34)) 'Keep Parent Folder Name
-		    Else
-		      ShellFast.Execute ("xcopy /e /c /q /h /r /y " + Chr(34)+Source+Chr(34)+" "+ Chr(34)+Dest+"\"+Chr(34)) 'Drop Parent Folder Name
-		    End If
+		    'No /c: it carries on past errors, and the source must only go when everything was copied
+		    Dim XFlags As String = "/q /h /r /y "
+		    If Not IsFileSource Then XFlags = "/e " + XFlags '/e on a single file would also pick up same named files in subfolders
+		    Dim Target As String = Dest
+		    If Parent <> "" Then Target = Dest+Parent+"\" 'Keep Parent Folder Name
+		    ShellFast.Execute ("xcopy " + XFlags + Chr(34)+Source+Chr(34)+" "+ Chr(34)+Target+Chr(34))
 		    
 		    If Debugging Then Debug("Result: "+ ShellFast.ReadAll) 'Just output link jobs for now, it's messy in here
+		    
+		    If ShellFast.ExitCode <> 0 Then
+		      If Debugging Then Debug("* Move: copy failed (xcopy exit " + ShellFast.ExitCode.ToString + "), source kept: " + Source)
+		      Return
+		    End If
 		    
 		    'Need to test Parent isn't the same as the dest
 		    Parent = NoSlash(Source).Trim
@@ -7584,7 +7676,7 @@ Protected Module LLMod
 		        Found = False 'Scan if already in the Shortcuts in the .app .ppg file
 		        If LnkCount >= 1 Then
 		          For I = 0 To LnkCount
-		            If ItemLnk(LnkCount).Title = Sp(M) Then
+		            If ItemLnk(I).Title = Sp(M) Then
 		              Found = True
 		              Exit
 		            End If
@@ -9203,6 +9295,7 @@ Protected Module LLMod
 		        If ItemLnk(I).Title = "" Then Continue 'Dud item, continue looping to next item
 		        DataOut = DataOut + "["+ItemLnk(I).Title+".desktop]"+Chr(10)
 		        If ItemLnk(I).Link.TargetPath <> "" Then DataOut = DataOut + "Exec="+ItemLnk(I).Link.TargetPath+Chr(10)
+		        If ItemLnk(I).Link.Arguments <> "" Then DataOut = DataOut + "Args="+ItemLnk(I).Link.Arguments+Chr(10)
 		        'DataOut = DataOut + "Description=" + FixEOL(ItemLLItem.Descriptions))+Chr(10)
 		        If ItemLnk(I).Link.Description <> "" Then DataOut = DataOut + "Comment="+FixEOL(ItemLnk(I).Link.Description)+Chr(10)
 		        If ItemLnk(I).Link.WorkingDirectory <> "" Then DataOut = DataOut + "Path="+ItemLnk(I).Link.WorkingDirectory+Chr(10)

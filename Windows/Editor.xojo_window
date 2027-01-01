@@ -1201,7 +1201,82 @@ Begin DesktopWindow Editor
          Underline       =   False
          ValidationMask  =   ""
          Visible         =   True
-         Width           =   515
+         Width           =   315
+      End
+      Begin DesktopLabel LabelArgs
+         AllowAutoDeactivate=   True
+         Bold            =   False
+         Enabled         =   True
+         FontName        =   "Arial"
+         FontSize        =   12.0
+         FontUnit        =   0
+         Height          =   27
+         Index           =   -2147483648
+         InitialParent   =   "TabPanelEditor"
+         Italic          =   False
+         Left            =   424
+         LockBottom      =   False
+         LockedInPosition=   False
+         LockLeft        =   False
+         LockRight       =   True
+         LockTop         =   True
+         Multiline       =   False
+         Scope           =   0
+         Selectable      =   False
+         TabIndex        =   12
+         TabPanelIndex   =   2
+         TabStop         =   False
+         Text            =   "Args:"
+         TextAlignment   =   3
+         TextColor       =   &c000000
+         Tooltip         =   ""
+         Top             =   180
+         Transparent     =   False
+         Underline       =   False
+         Visible         =   True
+         Width           =   40
+      End
+      Begin DesktopTextField TextArgs
+         AllowAutoDeactivate=   True
+         AllowFocusRing  =   True
+         AllowSpellChecking=   False
+         AllowTabs       =   False
+         BackgroundColor =   &cFFFFFF
+         Bold            =   False
+         Enabled         =   True
+         FontName        =   "Arial"
+         FontSize        =   12.0
+         FontUnit        =   0
+         Format          =   ""
+         HasBorder       =   True
+         Height          =   27
+         Hint            =   ""
+         Index           =   -2147483648
+         InitialParent   =   "TabPanelEditor"
+         Italic          =   False
+         Left            =   468
+         LockBottom      =   False
+         LockedInPosition=   False
+         LockLeft        =   False
+         LockRight       =   True
+         LockTop         =   True
+         MaximumCharactersAllowed=   0
+         Password        =   False
+         ReadOnly        =   False
+         Scope           =   0
+         TabIndex        =   25
+         TabPanelIndex   =   2
+         TabStop         =   True
+         Text            =   ""
+         TextAlignment   =   0
+         TextColor       =   &c000000
+         Tooltip         =   "Arguments passed to the program by this shortcut"
+         Top             =   180
+         Transparent     =   False
+         Underline       =   False
+         ValidationMask  =   ""
+         Visible         =   True
+         Width           =   153
       End
       Begin DesktopLabel LabelRunInPath
          AllowAutoDeactivate=   True
@@ -5960,6 +6035,7 @@ End
 		  TextNewShortcut.Text = ""
 		  TextComment.Text = ""
 		  TextExecute.Text = ""
+		  TextArgs.Text = ""
 		  TextRunInPath.Text = ""
 		  TextIcon.Text = ""
 		  TextFileTypes.Text = ""
@@ -6861,6 +6937,7 @@ End
 		    
 		    TextComment.Text = ""
 		    TextExecute.Text = ""
+		    TextArgs.Text = ""
 		    'TextRunInPath.Text = "" 'Leave this one behind, will keep it default for all apps and give path to copy from
 		    TextIcon.Text = ""
 		    TextFileTypes.Text = ""
@@ -6991,6 +7068,7 @@ End
 		          
 		          TextComment.Text = ""
 		          TextExecute.Text = ""
+		          TextArgs.Text = ""
 		          TextRunInPath.Text = "" 'Leave this one behind, will keep it default for all apps and give path to copy from
 		          TextIcon.Text = ""
 		          TextFileTypes.Text = ""
@@ -7096,6 +7174,7 @@ End
 		        
 		        TextComment.Text = ""
 		        TextExecute.Text = ""
+		        TextArgs.Text = ""
 		        TextRunInPath.Text = "" 'Leave this one behind, will keep it default for all apps and give path to copy from
 		        TextIcon.Text = ""
 		        TextFileTypes.Text = ""
@@ -7204,6 +7283,7 @@ End
 		  
 		  TextComment.Text = ItemLnk(EditingLnk).Link.Description '+1 because it's 0 based
 		  TextExecute.Text = ItemLnk(EditingLnk).Link.TargetPath
+		  TextArgs.Text = ItemLnk(EditingLnk).Link.Arguments
 		  TextRunInPath.Text = ItemLnk(EditingLnk).Link.WorkingDirectory
 		  TextIcon.Text = ItemLnk(EditingLnk).Link.IconLocation
 		  TextFileTypes.Text = ItemLnk(EditingLnk).Associations
@@ -7324,6 +7404,17 @@ End
 		  If ComboShortcut.RowCount >= 1 Then 'Only allow it to Save Changes if it's Got Link Items added
 		    If EditingLnk <= LnkCount  And EditingLnk >= 0 Then ' Just a precaution
 		      ItemLnk(EditingLnk).Link.TargetPath = Me.Text.Trim
+		    End If
+		  End If
+		End Sub
+	#tag EndEvent
+#tag EndEvents
+#tag Events TextArgs
+	#tag Event
+		Sub TextChanged()
+		  If ComboShortcut.RowCount >= 1 Then 'Only allow it to Save Changes if it's Got Link Items added
+		    If EditingLnk <= LnkCount  And EditingLnk >= 0 Then ' Just a precaution
+		      ItemLnk(EditingLnk).Link.Arguments = Me.Text.Trim
 		    End If
 		  End If
 		End Sub
